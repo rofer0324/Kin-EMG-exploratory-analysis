@@ -1,0 +1,2 @@
+# Kin-EMG-exploratory-analysis
+
