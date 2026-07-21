@@ -1,0 +1,8 @@
+data/
+documentation/
+notebooks/
+scripts/*
+
+!emg_signal_inspector.py
+
+__pycache__/
