@@ -27,6 +27,11 @@ def notch(x, fs, f0=POWERLINE_HZ, q=30):
     return filtfilt(b, a, x, axis=-1)
 
 
+def rectify(x):
+    """Apply wave rectification to the signal."""
+    return np.abs(np.asarray(x))
+
+
 def preprocess_emg(
     x,
     fs,
