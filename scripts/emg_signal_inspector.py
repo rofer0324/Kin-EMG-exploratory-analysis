@@ -1,8 +1,8 @@
-"""GUI para inspeccionar senales EMG en archivos .mat y anular canales malos.
+"""GUI for inspecting EMG signals in .mat files and zeroing bad channels.
 
-El script busca automaticamente una estructura EMG con campos `fs`, `labels` y
-`raw`, visualiza los movimientos en bloques de 32 canales y guarda los cambios
-de vuelta en el .mat con compresion activa.
+The script automatically searches for an EMG structure with `fs`, `labels`, and
+`raw` fields, displays the movements in blocks of 32 channels, and saves the
+changes back to the .mat file with compression enabled.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ TRACE_COLORMAP = "tab20"
 
 @dataclass
 class TrialRef:
-    """Referencia mutable a un movimiento EMG dentro del .mat cargado."""
+    # Mutable reference to an EMG movement within the loaded .mat file.
 
     name: str
     array: np.ndarray
@@ -99,7 +99,7 @@ def coerce_fs(fs: Any) -> float | None:
 
 
 def matrix_channel_axis(obj: Any) -> int | None:
-    """Devuelve el eje de canales si `obj` es una matriz EMG 128 x N o N x 128."""
+    # Returns the channel axis if `obj` is a 128 x N or N x 128 EMG matrix.
 
     if not isinstance(obj, np.ndarray):
         return None
@@ -115,7 +115,7 @@ def matrix_channel_axis(obj: Any) -> int | None:
 
 
 def looks_like_emg_container(obj: Any) -> bool:
-    """Identifica el contenedor EMG principal esperado en los archivos del proyecto."""
+    # Identifies the main EMG container expected in the project files.
 
     if not is_struct(obj):
         return False
@@ -132,7 +132,7 @@ def looks_like_emg_container(obj: Any) -> bool:
 
 
 def find_emg_container(mat: dict[str, Any]) -> tuple[str, Any]:
-    """Busca recursivamente el contenedor EMG dentro del diccionario de `loadmat`."""
+    # Recursively searches for the EMG container within the `loadmat` dictionary.
 
     def walk(obj: Any, path: str, seen: set[int]) -> tuple[str, Any] | None:
         obj_id = id(obj)
@@ -168,7 +168,7 @@ def find_emg_container(mat: dict[str, Any]) -> tuple[str, Any]:
 
 
 def collect_trials(obj: Any, prefix: str, limit: int | None = None) -> list[TrialRef]:
-    """Extrae movimientos EMG desde layouts comunes: campos struct, celdas o listas."""
+    # Extracts EMG movements from common layouts: struct fields, cells, or lists.
 
     trials: list[TrialRef] = []
     seen: set[int] = set()
@@ -235,7 +235,7 @@ def parse_channel_list(text: str) -> list[int]:
 
 
 def downsample_trace(trace: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Reduce puntos solo para graficar; no modifica los datos originales."""
+    # Reduces the number of points only for plotting; it does not modify the original data.
 
     n_samples = len(trace)
     if n_samples <= MAX_POINTS_PER_TRACE:
@@ -247,7 +247,7 @@ def downsample_trace(trace: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def atomic_save_mat(path: Path, mat: dict[str, Any]) -> None:
-    """Guarda primero en un temporal comprimido y luego reemplaza el .mat original."""
+    # First saves to a compressed temporary file and then replaces the original .mat file.
 
     tmp_path = path.with_name(f"{path.stem}.tmp{path.suffix}")
     try:
@@ -447,7 +447,7 @@ class EMGSignalInspector(tk.Tk):
         self.plot_current_selection()
 
     def plot_current_selection(self) -> None:
-        """Dibuja el movimiento seleccionado en el bloque actual de 32 canales."""
+        # Plots the selected movement in the current block of 32 channels.
 
         trial = self.current_trial()
         self.axes.clear()
@@ -466,7 +466,7 @@ class EMGSignalInspector(tk.Tk):
         for plot_index, (offset, channel_index) in enumerate(zip(offsets, channel_indices)):
             trace = trial.channel_trace(channel_index)
             x_idx, y = downsample_trace(trace)
-            # Cada canal se normaliza por separado para poder apilar 32 trazas.
+            # Each channel is normalized separately so that 32 traces can be stacked.
             scale = np.nanpercentile(np.abs(y), 95)
             if not np.isfinite(scale) or scale == 0:
                 scale = 1.0
@@ -491,7 +491,7 @@ class EMGSignalInspector(tk.Tk):
         self.canvas.draw_idle()
 
     def apply_zero_channels(self) -> None:
-        """Pone en cero los canales indicados y guarda el .mat comprimido."""
+        # Sets the specified channels to zero and saves the compressed .mat file."""
 
         if self.mat_path is None or self.mat is None:
             messagebox.showwarning("Sin archivo", "Carga un archivo .mat primero.")
