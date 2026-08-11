@@ -1,12 +1,45 @@
-"""MAT loading helpers for hdsEMG recordings. (at the moment)"""
+"""MAT loading helpers for HDsEMG recordings."""
 
+from dataclasses import dataclass
 import re
+from pathlib import Path
 
 import numpy as np
-from scipy.io import loadmat
+from scipy.io import loadmat, savemat
 
 
 N_CH = 128
+
+
+@dataclass
+class EMGTrialRef:
+    """Mutable reference to one EMG trial inside a loaded MAT dictionary."""
+
+    name: str
+    array: np.ndarray
+    channel_axis: int
+    path: str
+
+    @property
+    def n_samples(self):
+        return int(self.array.shape[1 - self.channel_axis])
+
+    def as_128xn(self):
+        signal = np.asarray(self.array)
+        return signal if self.channel_axis == 0 else signal.T
+
+    def update_from_128xn(self, signal_128xn):
+        signal_128xn = np.asarray(signal_128xn)
+        if signal_128xn.shape[0] != N_CH:
+            raise ValueError(f"Expected {N_CH} channels, received {signal_128xn.shape[0]}")
+        if self.channel_axis == 0:
+            if self.array.shape != signal_128xn.shape:
+                raise ValueError(f"Shape mismatch: MAT trial {self.array.shape}, new {signal_128xn.shape}")
+            self.array[...] = signal_128xn
+        else:
+            if self.array.shape != signal_128xn.T.shape:
+                raise ValueError(f"Shape mismatch: MAT trial {self.array.shape}, new {signal_128xn.T.shape}")
+            self.array[...] = signal_128xn.T
 
 
 def is_emg_container(obj, n_channels=N_CH):
@@ -109,6 +142,18 @@ def ensure_128xN(signal, n_channels=N_CH):
     return None
 
 
+def matrix_channel_axis(signal, n_channels=N_CH):
+    """Return channel axis for a numeric EMG matrix, or None."""
+    signal = np.asarray(signal)
+    if signal.ndim != 2 or not np.issubdtype(signal.dtype, np.number):
+        return None
+    if signal.shape[0] == n_channels:
+        return 0
+    if signal.shape[1] == n_channels:
+        return 1
+    return None
+
+
 def extract_trials_from_raw(raw, n_channels=N_CH):
     """
     Extract trials from common MAT ``raw`` layouts.
@@ -167,3 +212,66 @@ def extract_trials_from_raw(raw, n_channels=N_CH):
 
     return trials
 
+
+def collect_trial_refs_from_raw(raw, prefix="raw", n_channels=N_CH):
+    """Collect mutable trial references from common MAT raw layouts."""
+    trials = []
+    seen = set()
+
+    def add_trial(name, array, channel_axis, path):
+        label = name or f"trial_{len(trials):03d}"
+        trials.append(EMGTrialRef(label, array, channel_axis, path))
+
+    def walk(value, name, path):
+        channel_axis = matrix_channel_axis(value, n_channels=n_channels)
+        if channel_axis is not None:
+            add_trial(name, value, channel_axis, path)
+            return
+
+        value_id = id(value)
+        if value_id in seen:
+            return
+        seen.add(value_id)
+
+        if hasattr(value, "_fieldnames"):
+            for field in list_struct_fields(value):
+                child = get_attr_safe(value, field)
+                child_name = field if name == prefix else f"{name}.{field}"
+                walk(child, child_name, f"{path}.{field}")
+            return
+
+        if isinstance(value, (list, tuple)):
+            for idx, child in enumerate(value):
+                walk(child, f"{name}_{idx + 1:03d}", f"{path}[{idx}]")
+            return
+
+        if isinstance(value, np.ndarray) and value.dtype == object:
+            for idx, child in enumerate(value.ravel()):
+                walk(child, f"{name}_{idx + 1:03d}", f"{path}[{idx}]")
+
+    walk(raw, prefix, prefix)
+    return trials
+
+
+def load_emg_mat_for_edit(path, n_channels=N_CH):
+    """Load a MAT file and return its EMG container plus mutable trial refs."""
+    mat = loadmat(path, struct_as_record=False, squeeze_me=True)
+    _root_key, container, container_path = find_emg_container_anywhere(mat)
+    if container is None:
+        raise ValueError("No encontre una estructura EMG con campos fs, labels y raw.")
+
+    raw = get_attr_safe(container, "raw")
+    trials = collect_trial_refs_from_raw(raw, prefix="raw", n_channels=n_channels)
+    if not trials:
+        raise ValueError(f"No encontre movimientos con una dimension de {n_channels} canales.")
+
+    fs = get_attr_safe(container, "fs")
+    fs_arr = np.asarray(fs).ravel() if fs is not None else np.asarray([])
+    fs_value = float(fs_arr[0]) if fs_arr.size and np.isfinite(float(fs_arr[0])) else None
+    return mat, container, container_path, fs_value, trials
+
+
+def save_emg_mat(path, mat, do_compression=True):
+    """Save a loaded MAT dictionary."""
+    path = Path(path)
+    savemat(str(path), mat, do_compression=do_compression, long_field_names=True)
